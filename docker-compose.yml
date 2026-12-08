@@ -1,0 +1,121 @@
+name: biyoo
+
+services:
+  frontend:
+    build: ./frontend
+    depends_on:
+      control:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    environment:
+      BIYOO_CONTROL_URL: http://control:8000
+      BIYOO_VNC_PORT: ${BIYOO_DESKTOP_PORT:-6081}
+    ports:
+      - "127.0.0.1:${BIYOO_WORKSPACE_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 3s
+      retries: 12
+
+  postgres:
+    build:
+      context: ./backend
+      dockerfile: Postgres.Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: biyoo
+      POSTGRES_USER: biyoo
+      POSTGRES_PASSWORD: ${BIYOO_DB_PASSWORD:-biyoo-local}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U biyoo -d biyoo"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  scheduler:
+    build: ./backend
+    command: ["arq", "app.scheduler.WorkerSettings"]
+    init: true
+    restart: unless-stopped
+    depends_on:
+      control:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      BIYOO_DB_PASSWORD: ${BIYOO_DB_PASSWORD:-biyoo-local}
+    healthcheck:
+      test: ["CMD", "arq", "--check", "app.scheduler.WorkerSettings"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+
+  control:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sandbox-dev:
+        condition: service_started
+    init: true
+    restart: unless-stopped
+    environment:
+      BIYOO_DB_PASSWORD: ${BIYOO_DB_PASSWORD:-biyoo-local}
+      BIYOO_SANDBOX_URL: http://sandbox-dev:8080
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      BIYOO_OPENROUTER_MODEL: ${BIYOO_OPENROUTER_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      BIYOO_GEMINI_MODEL: ${BIYOO_GEMINI_MODEL:-gemini-3.1-flash-lite}
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      BIYOO_GROK_MODEL: ${BIYOO_GROK_MODEL:-grok-4.7}
+      BIYOO_LOCAL_MODEL_URL: ${BIYOO_LOCAL_MODEL_URL:-http://host.docker.internal:1234/v1}
+      BIYOO_LOCAL_MODEL: ${BIYOO_LOCAL_MODEL:-qwen3.5:4b}
+    volumes:
+      - workspace:/workspace:ro
+      - ./sandbox/skills:/workspace/skills:ro
+    ports:
+      - "127.0.0.1:${BIYOO_CONTROL_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+
+  sandbox-dev:
+    build: ./sandbox
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BIYOO_API_PORT:-8081}:8080"
+      - "127.0.0.1:${BIYOO_DESKTOP_PORT:-6081}:6080"
+    volumes:
+      - workspace:/workspace
+      - chrome_profile:/data/chrome-profile
+      - ./sandbox/skills:/workspace/skills:ro
+    shm_size: 2gb
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  postgres_data:
+  workspace:
+  chrome_profile:

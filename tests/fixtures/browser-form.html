@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Biyoo sample form</title></head>
+<body>
+  <h1>Biyoo sample form</h1>
+  <form id="example">
+    <label for="name">Full name</label>
+    <input id="name" name="name" required>
+    <button>Submit sample</button>
+  </form>
+  <p role="status" id="status">Awaiting a sample submission</p>
+  <table hidden>
+    <thead><tr><th><button type="button">Submit sample</button></th></tr></thead>
+    <tbody id="history"></tbody>
+  </table>
+  <script>
+    const form = document.getElementById("example");
+    const history = document.getElementById("history");
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const name = form.elements.name.value;
+      const position = history.rows.length + 1;
+      history.insertRow().insertCell().textContent = position + ". " + name;
+      history.closest("table").hidden = false;
+      document.getElementById("status").textContent = "Sample received for " + name + ". Total submissions: " + position;
+    });
+  </script>
+</body>
+</html>

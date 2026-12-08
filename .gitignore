@@ -1,0 +1,6 @@
+Biyoo_blueprint.md
+/biyoo-guide.html
+/.env
+/frontend/node_modules/
+/frontend/.next/
+/frontend/*.tsbuildinfo
