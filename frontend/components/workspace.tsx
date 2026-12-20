@@ -29,20 +29,23 @@ export function Workspace({ desktopPort }: { desktopPort: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    let latest = 0;
+    let refreshing = false;
     async function refresh() {
-      const request = ++latest;
+      if (refreshing) return;
+      refreshing = true;
       const startedAt = revision.current;
       try {
         const list = await api<Bot[]>("/bots");
-        if (!cancelled && request === latest && startedAt === revision.current) {
+        if (!cancelled && startedAt === revision.current) {
           setBots(list);
           setSelected(current => list.some(bot => bot.id === current) ? current : list[0]?.id ?? null);
           setRosterError("");
           setLoaded(true);
         }
       } catch (failure) {
-        if (!cancelled && request === latest && startedAt === revision.current) setRosterError(errorMessage(failure));
+        if (!cancelled && startedAt === revision.current) setRosterError(errorMessage(failure));
+      } finally {
+        refreshing = false;
       }
     }
     void refresh();
@@ -116,7 +119,7 @@ export function Workspace({ desktopPort }: { desktopPort: string }) {
       : loaded ? <Welcome models={models} onStart={start} />
       : <section className="chat no-bot"><div>{rosterError ? <>
           <h1>Can’t load your bots</h1><p role="alert">{rosterError}</p>
-          <button className="button" onClick={() => { setRosterError(""); setAttempt(n => n + 1); }}>Try again</button>
+          <button className="button" onClick={() => { setRosterError(""); setError(""); setAttempt(n => n + 1); }}>Try again</button>
         </> : <p role="status">Opening workspace…</p>}</div></section>}
 
     <aside className="computer-pane" aria-label="Computer workspace">
