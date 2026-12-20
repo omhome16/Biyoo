@@ -1,5 +1,7 @@
 # Biyoo
 
+[Engineering playbook](docs/Biyoo-playbook.md) · Follow a message, debug recovery and run the local exercises.
+
 Biyoo is a Grok Bot alternative built around persistent bots that work in a single shared Linux workspace. Phase 1 gives that workspace an HTTP API, a Chromium browser, and a live desktop you can open from your host browser.
 
 ## Start with the main bot
