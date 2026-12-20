@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright, expect
 
 cursor = '9007199254740993'
 requests = []
+resume_headers = []
 bots = [dict(id=name, name=name, role="Assistant", status="IDLE", team_role="assistant",
              model_provider="demo", is_main=name == "Nova") for name in ["Nova", "Sage"]]
 
@@ -27,6 +28,7 @@ class Control(BaseHTTPRequestHandler):
 
     def do_GET(self):
         requests.append(self.path)
+        keep_open = True
         status, mime, data = 200, "application/json", "[]"
         if self.path.endswith("/bots"):
             if requests.count(self.path) == 1:
@@ -37,17 +39,21 @@ class Control(BaseHTTPRequestHandler):
             mime = "text/event-stream"
             data = 'event: stream_ready\ndata: {}\n\n'
             if "Nova" in self.path:
-                if sum("Nova/stream" in path for path in requests) == 1:
-                    status = 204
-                    data = ""
+                attempt = sum("Nova/stream" in path for path in requests)
+                frame = f'id: {cursor}\nevent: assistant_message\ndata: {{"run_id":"x","content":"Recovered"}}\n\n'
+                if attempt == 1:
+                    keep_open = False
+                    data = "retry: 200\n\n" + frame + data
+                elif attempt == 2:
+                    resume_headers.append(self.headers.get("Last-Event-ID"))
+                    status, data = 204, ""
                 else:
-                    frame = f'id: {cursor}\nevent: assistant_message\ndata: {{"run_id":"x","content":"Recovered"}}\n\n'
                     data = frame * 2 + data
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.end_headers()
         self.wfile.write(data.encode())
-        if status == 200 and "/stream" in self.path:
+        if keep_open and status == 200 and "/stream" in self.path:
             self.wfile.flush()
             time.sleep(20)
 
@@ -63,9 +69,11 @@ def check():
         expect(page.get_by_text("Roster offline")).to_have_count(0)
         expect(page.locator("#chat-prompt")).to_be_visible(timeout=10000)
         expect(page.locator(".stream-indicator")).to_have_text("Offline")
+        assert resume_headers == [cursor], resume_headers
         page.get_by_text("Reconnect", exact=True).click()
         expect(page.locator(".stream-indicator")).to_have_text("Live")
         expect(page.get_by_text("Recovered", exact=True)).to_have_count(1)
+        assert f"/api/v1/bots/Nova/stream?after={cursor}" in requests
         page.locator("#chat-prompt").fill("My notes")
         page.locator(".bot-option").last.click()
         expect(page.locator("#chat-prompt")).to_have_value("")
