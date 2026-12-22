@@ -344,6 +344,7 @@ async def stream(bot_id: UUID, request: Request, after: int = Query(0, ge=0, lt=
 
     async def events():
         nonlocal cursor
+        caught_up = False
         heartbeat = monotonic()
         yield "retry: 2000\n\n"
         while not await request.is_disconnected():
@@ -360,6 +361,10 @@ async def stream(bot_id: UUID, request: Request, after: int = Query(0, ge=0, lt=
                 yield ": heartbeat\n\n"
                 heartbeat = monotonic()
             if len(rows) < 100:
+                if not caught_up:
+                    # Transport open alone does not mean history has been replayed.
+                    yield "event: stream_ready\ndata: {}\n\n"
+                    caught_up = True
                 await asyncio.sleep(0.25)
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

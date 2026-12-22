@@ -145,13 +145,14 @@ function ToolResult({ entry }: { entry: Extract<TimelineItem, { kind: "tool" }> 
   </details>;
 }
 
-export function Chat({ bot, skills, welcomeName, onStatus, onComputer, onSettings, onOutputs, onSelectBot, onDelete }: {
+export function Chat({ prompt, setPrompt, bot, skills, welcomeName, onStatus, onComputer, onSettings, onOutputs, onSelectBot, onDelete }: {
+  prompt: string; setPrompt: (value: string, expected?: string) => void;
   bot: Bot; skills: SkillOption[]; onStatus: (id: string, status: string) => void; onComputer: () => void;
   welcomeName: string; onSettings: () => void; onOutputs: () => void; onSelectBot: (id: string) => void; onDelete: () => void;
 }) {
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [stream, setStream] = useState("Connecting");
-  const [prompt, setPrompt] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [skill, setSkill] = useState("");
   const [assignee, setAssignee] = useState<"" | "researcher" | "writer">("");
   const [sending, setSending] = useState(false);
@@ -168,9 +169,11 @@ export function Chat({ bot, skills, welcomeName, onStatus, onComputer, onSetting
   const botId = bot.id;
 
   useEffect(() => {
-    const connection = new EventSource(`/api/v1/bots/${botId}/stream`);
-    connection.onopen = () => setStream("Live");
-    connection.onerror = () => setStream("Reconnecting");
+    const after = lastId.current ? `?after=${lastId.current}` : "";
+    const connection = new EventSource(`/api/v1/bots/${botId}/stream${after}`);
+    connection.onopen = () => setStream("Syncing");
+    connection.addEventListener("stream_ready", () => setStream("Live"));
+    connection.onerror = () => setStream(connection.readyState === EventSource.CLOSED ? "Offline" : "Reconnecting");
     for (const kind of events) connection.addEventListener(kind, event => {
       const message = event as MessageEvent<string>;
       const eventId = BigInt(message.lastEventId);
@@ -186,7 +189,7 @@ export function Chat({ bot, skills, welcomeName, onStatus, onComputer, onSetting
       else setTimeline(items => record(items, message.lastEventId, kind, payload));
     });
     return () => connection.close();
-  }, [botId, onStatus]);
+  }, [botId, onStatus, attempt]);
 
   useEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -205,7 +208,7 @@ export function Chat({ bot, skills, welcomeName, onStatus, onComputer, onSetting
         ...(assignee ? { assignee } : {}),
       });
       follow.current = true;
-      setPrompt("");
+      setPrompt("", prompt);
       setAssignee("");
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setSending(false); }
@@ -223,7 +226,7 @@ export function Chat({ bot, skills, welcomeName, onStatus, onComputer, onSetting
         lastId.current = resetId;
         setTimeline([]);
       }
-      setPrompt("");
+      setPrompt("", prompt);
       setAssignee("");
       setNotice("Chat deleted.");
       deleteDialog.current?.close();
@@ -263,7 +266,15 @@ export function Chat({ bot, skills, welcomeName, onStatus, onComputer, onSetting
       const area = event.currentTarget;
       follow.current = area.scrollHeight - area.scrollTop - area.clientHeight < 110;
     }}>
-      {timeline.length === 0 && <div className="chat-empty">
+      {stream === "Offline" ? <div className="blocked-note" role="alert">
+        Chat updates stopped. <button className="button" onClick={() => {
+          setStream("Connecting");
+          setAttempt(n => n + 1);
+        }}>Reconnect</button>
+      </div> : stream !== "Live" && <p className="blocked-note" role="status">
+        {stream === "Reconnecting" ? "Reconnecting to chat…" : "Loading conversation…"}
+      </p>}
+      {stream === "Live" && timeline.length === 0 && <div className="chat-empty">
         {bot.is_main ? <>
           <h2>{welcomeName ? <>Nice to meet you, <em>{welcomeName}</em>.</> : <>What can I help you with?</>}</h2>
           <p>Give me a task. I can work on it myself or bring in a specialist.</p>
